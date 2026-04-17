@@ -78,11 +78,60 @@ bool parseMoveCommand(const String &cmd, int &s1, int &s2, int &s3, int &s4, flo
   return true;
 }
 
-// ---------- HOMING ----------
-void homeAll() {
-  Serial.println("START HOMING");
+// ---------- ONE-DIRECTION HOMING (FAST → BACKOFF → SLOW) ----------
+void homeOneDirection(bool dirForward) {
+  Serial.println("SINGLE HOMING (FAST + SLOW)");
 
-  // ---------- PASS 1 ----------
+  digitalWrite(X_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(Y_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(Z_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(A_DIR, dirForward ? LOW : HIGH);
+
+  bool xHomed = false, yHomed = false, zHomed = false, aHomed = false;
+
+  while (!(xHomed && yHomed && zHomed && aHomed)) {
+    if (!xHomed && isPressed(X_ENDSTOP)) xHomed = true;
+    if (!yHomed && isPressed(Y_ENDSTOP)) yHomed = true;
+    if (!zHomed && isPressed(Z_ENDSTOP)) zHomed = true;
+    if (!aHomed && isPressed(A_ENDSTOP)) aHomed = true;
+
+    pulseAll(!xHomed, !yHomed, !zHomed, !aHomed, FAST_DELAY_US);
+  }
+
+  digitalWrite(X_DIR, dirForward ? HIGH : LOW);
+  digitalWrite(Y_DIR, dirForward ? HIGH : LOW);
+  digitalWrite(Z_DIR, dirForward ? HIGH : LOW);
+  digitalWrite(A_DIR, dirForward ? HIGH : LOW);
+
+  unsigned long startTime = millis();
+  while (millis() - startTime < 500) {
+    pulseAll(true, true, true, true, FAST_DELAY_US);
+  }
+
+  delay(200);
+
+  digitalWrite(X_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(Y_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(Z_DIR, dirForward ? LOW : HIGH);
+  digitalWrite(A_DIR, dirForward ? LOW : HIGH);
+
+  xHomed = yHomed = zHomed = aHomed = false;
+
+  while (!(xHomed && yHomed && zHomed && aHomed)) {
+    if (!xHomed && isPressed(X_ENDSTOP)) xHomed = true;
+    if (!yHomed && isPressed(Y_ENDSTOP)) yHomed = true;
+    if (!zHomed && isPressed(Z_ENDSTOP)) zHomed = true;
+    if (!aHomed && isPressed(A_ENDSTOP)) aHomed = true;
+
+    pulseAll(!xHomed, !yHomed, !zHomed, !aHomed, SECOND_PASS_DELAY);
+  }
+
+  Serial.println("HOMING DONE");
+}
+
+void homeDual() {
+  Serial.println("DUAL HOMING");
+
   digitalWrite(X_DIR, LOW);
   digitalWrite(Y_DIR, LOW);
   digitalWrite(Z_DIR, LOW);
@@ -91,17 +140,13 @@ void homeAll() {
   bool xHomed = false, yHomed = false, zHomed = false, aHomed = false;
 
   while (!(xHomed && yHomed && zHomed && aHomed)) {
-
-    if (!xHomed && isPressed(X_ENDSTOP)) { xHomed = true; Serial.println("X homed (1)"); }
-    if (!yHomed && isPressed(Y_ENDSTOP)) { yHomed = true; Serial.println("Y homed (1)"); }
-    if (!zHomed && isPressed(Z_ENDSTOP)) { zHomed = true; Serial.println("Z homed (1)"); }
-    if (!aHomed && isPressed(A_ENDSTOP)) { aHomed = true; Serial.println("A homed (1)"); }
+    if (!xHomed && isPressed(X_ENDSTOP)) { xHomed = true; }
+    if (!yHomed && isPressed(Y_ENDSTOP)) { yHomed = true; }
+    if (!zHomed && isPressed(Z_ENDSTOP)) { zHomed = true; }
+    if (!aHomed && isPressed(A_ENDSTOP)) { aHomed = true; }
 
     pulseAll(!xHomed, !yHomed, !zHomed, !aHomed, FAST_DELAY_US);
   }
-
-  // ---------- BACKOFF (5 sec CW) ----------
-  Serial.println("BACKOFF");
 
   digitalWrite(X_DIR, HIGH);
   digitalWrite(Y_DIR, HIGH);
@@ -109,14 +154,11 @@ void homeAll() {
   digitalWrite(A_DIR, HIGH);
 
   unsigned long startTime = millis();
-  while (millis() - startTime < 5000) {
+  while (millis() - startTime < 1500) {
     pulseAll(true, true, true, true, FAST_DELAY_US);
   }
 
   delay(200);
-
-  // ---------- PASS 2 (SLOW) ----------
-  Serial.println("SECOND HOMING");
 
   digitalWrite(X_DIR, LOW);
   digitalWrite(Y_DIR, LOW);
@@ -126,11 +168,10 @@ void homeAll() {
   xHomed = yHomed = zHomed = aHomed = false;
 
   while (!(xHomed && yHomed && zHomed && aHomed)) {
-
-    if (!xHomed && isPressed(X_ENDSTOP)) { xHomed = true; Serial.println("X homed (2)"); }
-    if (!yHomed && isPressed(Y_ENDSTOP)) { yHomed = true; Serial.println("Y homed (2)"); }
-    if (!zHomed && isPressed(Z_ENDSTOP)) { zHomed = true; Serial.println("Z homed (2)"); }
-    if (!aHomed && isPressed(A_ENDSTOP)) { aHomed = true; Serial.println("A homed (2)"); }
+    if (!xHomed && isPressed(X_ENDSTOP)) { xHomed = true; }
+    if (!yHomed && isPressed(Y_ENDSTOP)) { yHomed = true; }
+    if (!zHomed && isPressed(Z_ENDSTOP)) { zHomed = true; }
+    if (!aHomed && isPressed(A_ENDSTOP)) { aHomed = true; }
 
     pulseAll(!xHomed, !yHomed, !zHomed, !aHomed, SECOND_PASS_DELAY);
   }
@@ -233,9 +274,15 @@ void loop() {
       Serial.println("RECEIVED COMMAND >>>");
       Serial.println(cmd);
 
-      if (cmd.startsWith("HOME")) {
-        Serial.println("ENTER HOME");
-        homeAll();
+      if (cmd.startsWith("HOME_FORWARD")) {
+        Serial.println("CMD: HOME_FORWARD");
+        homeOneDirection(true);
+      } else if (cmd.startsWith("HOME_BACK")) {
+        Serial.println("CMD: HOME_BACK");
+        homeOneDirection(false);
+      } else if (cmd.startsWith("HOME_DUAL")) {
+        Serial.println("CMD: HOME_DUAL");
+        homeDual();
       }
 
       if (cmd.startsWith("MOVE")) {

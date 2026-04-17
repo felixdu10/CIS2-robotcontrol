@@ -28,6 +28,7 @@ class ActuateSlidesServer(Node):
             self.execute_callback
         )
 
+        self.current_position = None
         self.ready = False
         self.create_timer(0.1, self.check_ready)
 
@@ -137,6 +138,7 @@ class ActuateSlidesServer(Node):
                 return result
 
             goal_handle.succeed()
+            self.current_position = [float(x) for x in target_positions]
             result.success = True
             result.message = "Motion completed"
             result.final_positions = target_positions
@@ -144,9 +146,30 @@ class ActuateSlidesServer(Node):
 
         elif command == "HOME":
             self.get_logger().info('STEP 3 - entering HOME block')
-            self.get_logger().info('Sending HOME to Arduino')
+
+            if self.current_position is None:
+                self.get_logger().warn("Position unknown → using HOME_DUAL")
+                cmd_str = "HOME_DUAL\n"
+                self.get_logger().info(
+                    f'Sending to Arduino: {cmd_str.strip()}'
+                )
+            else:
+                self.get_logger().info(f"Current stored pos: {self.current_position}")
+                steps_per_mm = 100
+                current_pos = int(round(self.current_position[0] * steps_per_mm))
+                current_pos = max(0, min(2000, current_pos))
+
+                if current_pos < 900:
+                    cmd_str = "HOME_FORWARD\n"
+                elif current_pos > 1100:
+                    cmd_str = "HOME_BACK\n"
+                else:
+                    cmd_str = "HOME_DUAL\n"
+                self.get_logger().info(
+                    f'Sending to Arduino (pos={current_pos}): {cmd_str.strip()}'
+                )
             time.sleep(0.1)
-            self.ser.write(b"HOME\n")
+            self.ser.write(cmd_str.encode())
             self.ser.flush()
             self.get_logger().info('STEP 4 - sent HOME')
             home_positions = [0.0, 0.0, 0.0, 0.0]
@@ -161,6 +184,7 @@ class ActuateSlidesServer(Node):
                 return result
 
             goal_handle.succeed()
+            self.current_position = [float(x) for x in home_positions]
             result.success = True
             result.message = "Homing completed"
             result.final_positions = home_positions
